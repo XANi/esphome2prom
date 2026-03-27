@@ -12,6 +12,7 @@ import (
 	"github.com/urfave/cli/v3"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"golang.org/x/term"
 	"io/fs"
 	"net/http"
 	_ "net/http/pprof"
@@ -31,10 +32,15 @@ var embeddedWebContent embed.FS
 func init() {
 	consoleEncoderConfig := zap.NewDevelopmentEncoderConfig()
 	// naive systemd detection. Drop timestamp if running under it
-	if os.Getenv("JOURNAL_STREAM") != "" {
+	if os.Getppid() == 1 { //probably running under systemd
 		consoleEncoderConfig.TimeKey = ""
+		consoleEncoderConfig.EncodeLevel = zapcore.CapitalLevelEncoder
+	} else if term.IsTerminal(int(os.Stdout.Fd())) {
+		consoleEncoderConfig.EncodeLevel = zapcore.CapitalColorLevelEncoder
+	} else {
+		consoleEncoderConfig.EncodeLevel = zapcore.CapitalLevelEncoder
 	}
-	consoleEncoderConfig.EncodeLevel = zapcore.CapitalColorLevelEncoder
+
 	consoleEncoder := zapcore.NewConsoleEncoder(consoleEncoderConfig)
 	highPriority := zap.LevelEnablerFunc(func(lvl zapcore.Level) bool {
 		return lvl >= zapcore.ErrorLevel
