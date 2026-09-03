@@ -32,6 +32,7 @@ const (
 	DeviceClassIlluminance               DeviceClass = "illuminance"
 	DeviceClassIrradiance                DeviceClass = "irradiance"
 	DeviceClassMoisture                  DeviceClass = "moisture"
+	DeviceClassMonetary                  DeviceClass = "monetary"
 	DeviceClassNitrogenDioxide           DeviceClass = "nitrogen_dioxide"
 	DeviceClassNitrogenMonoxide          DeviceClass = "nitrogen_monoxide"
 	DeviceClassNitrousOxide              DeviceClass = "nitrous_oxide"
@@ -59,16 +60,12 @@ const (
 	DeviceClassWindSpeed                 DeviceClass = "wind_speed"
 )
 
-// Device classes carrying non numeric state. Silently ignored instead of
+// DeviceClassEnum carries non numeric state. Silently ignored instead of
 // spamming the log with "unknown device class"
-const (
-	DeviceClassEnum     DeviceClass = "enum"
-	DeviceClassMonetary DeviceClass = "monetary"
-)
+const DeviceClassEnum DeviceClass = "enum"
 
 var nonNumericDeviceClass = map[DeviceClass]bool{
-	DeviceClassEnum:     true,
-	DeviceClassMonetary: true,
+	DeviceClassEnum: true,
 }
 
 type scalarUnit struct {
@@ -85,11 +82,16 @@ type scalarDef struct {
 	metric string
 	// unit is the unit everything gets converted to
 	unit string
-	// unitLabel adds an "unit" label to the metric. Only for device classes
-	// that can report in dimensions we can't convert between, like ppm and
-	// µg/m³ for gas concentration
-	unitLabel bool
-	units     map[string]scalarUnit
+	// unitLabel is the label name the unit is reported under, empty when
+	// everything is converted to one unit. Only for device classes that can
+	// report in dimensions we can't convert between, like ppm and µg/m³ for
+	// gas concentration
+	unitLabel string
+	// passthrough accepts any unit, reports the value unconverted and puts the
+	// unit into unitLabel as-is. For device classes whose units can neither be
+	// converted nor sensibly enumerated, like the ISO 4217 code of monetary
+	passthrough bool
+	units       map[string]scalarUnit
 	// lowerUnits is the lowercased version of units, generated in init() for
 	// the keys that stay unambiguous when lowercased. mW and MW do not, mbar does
 	lowerUnits map[string]scalarUnit
@@ -194,7 +196,7 @@ var scalarSensors = map[DeviceClass]*scalarDef{
 		},
 	},
 	DeviceClassCarbonMonoxide: {
-		metric: "carbon_monoxide", unit: "ppm", unitLabel: true,
+		metric: "carbon_monoxide", unit: "ppm", unitLabel: "unit",
 		units: map[string]scalarUnit{
 			"ppm":   convTo("ppm", 1),
 			"ppb":   convTo("ppm", 1e-3),
@@ -328,34 +330,40 @@ var scalarSensors = map[DeviceClass]*scalarDef{
 			"":  conv(1),
 		},
 	},
+	DeviceClassMonetary: {
+		// the state is an amount of money, the unit is an ISO 4217 code. There
+		// is no fixed rate to convert between currencies so the code is
+		// reported as a label and the amount is passed through
+		metric: "monetary", unit: "ISO 4217", unitLabel: "currency", passthrough: true,
+	},
 	DeviceClassNitrogenDioxide: {
-		metric: "nitrogen_dioxide", unit: "µg/m³", unitLabel: true,
+		metric: "nitrogen_dioxide", unit: "µg/m³", unitLabel: "unit",
 		units: gasUnits(),
 	},
 	DeviceClassNitrogenMonoxide: {
-		metric: "nitrogen_monoxide", unit: "µg/m³", unitLabel: true,
+		metric: "nitrogen_monoxide", unit: "µg/m³", unitLabel: "unit",
 		units: gasUnits(),
 	},
 	DeviceClassNitrousOxide: {
-		metric: "nitrous_oxide", unit: "µg/m³", unitLabel: true,
+		metric: "nitrous_oxide", unit: "µg/m³", unitLabel: "unit",
 		units: gasUnits(),
 	},
 	DeviceClassOzone: {
-		metric: "ozone", unit: "µg/m³", unitLabel: true,
+		metric: "ozone", unit: "µg/m³", unitLabel: "unit",
 		units: gasUnits(),
 	},
 	DeviceClassSulphurDioxide: {
-		metric: "sulphur_dioxide", unit: "µg/m³", unitLabel: true,
+		metric: "sulphur_dioxide", unit: "µg/m³", unitLabel: "unit",
 		units: gasUnits(),
 	},
 	// both VOC device classes share the metric, the unit label tells the
 	// mass concentration apart from the volumetric one
 	DeviceClassVolatileOrganicCompounds: {
-		metric: "voc", unit: "µg/m³", unitLabel: true,
+		metric: "voc", unit: "µg/m³", unitLabel: "unit",
 		units: gasUnits(),
 	},
 	DeviceClassVolatileOrganicCompoundsP: {
-		metric: "voc", unit: "ppm", unitLabel: true,
+		metric: "voc", unit: "ppm", unitLabel: "unit",
 		units: gasUnits(),
 	},
 	DeviceClassPH: {
@@ -427,7 +435,7 @@ var scalarSensors = map[DeviceClass]*scalarDef{
 	DeviceClassSoundPressure: {
 		// dB and dBA are different weightings of the same measurement,
 		// not convertible into each other
-		metric: "sound_pressure", unit: "dB", unitLabel: true,
+		metric: "sound_pressure", unit: "dB", unitLabel: "unit",
 		units: map[string]scalarUnit{
 			"dB":  convTo("dB", 1),
 			"dBA": convTo("dBA", 1),
@@ -571,6 +579,9 @@ func init() {
 	// build the case insensitive fallback lookup, skipping the units that
 	// become ambiguous once lowercased (mW and MW, mHz and MHz, mWh and MWh)
 	for _, def := range scalarSensors {
+		if def.passthrough {
+			continue
+		}
 		count := map[string]int{}
 		for unit := range def.units {
 			count[strings.ToLower(unit)]++

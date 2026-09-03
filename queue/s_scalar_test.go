@@ -189,6 +189,8 @@ var conversionTests = []struct {
 	{DeviceClassIrradiance, "BTU/(h⋅ft²)", "1", 3.1545907450630488},
 	{DeviceClassMoisture, "%", "42", 42},
 	{DeviceClassMoisture, "", "42", 42},
+	{DeviceClassMonetary, "EUR", "12.34", 12.34},
+	{DeviceClassMonetary, "PLN", "12.34", 12.34},
 	{DeviceClassNitrogenDioxide, "ppb", "1000", 1},
 	{DeviceClassNitrogenDioxide, "µg/m³", "40", 40},
 	{DeviceClassNitrogenMonoxide, "µg/m³", "40", 40},
@@ -300,6 +302,22 @@ func TestScalarUnitLabel(t *testing.T) {
 	assert.NotContains(t, m.Labels, "unit")
 }
 
+// TestMonetary reports the amount unconverted and the ISO 4217 code as a
+// "currency" label, accepting any code without warning about it
+func TestMonetary(t *testing.T) {
+	for _, currency := range []string{"EUR", "PLN", "USD", "CHF", "€"} {
+		m := process(t, DeviceClassMonetary, currency, "12.34")
+		assert.Equal(t, "monetary", m.Name)
+		assert.Equal(t, 12.34, m.Value)
+		assert.Equal(t, currency, m.Labels["currency"], "currency %s", currency)
+		assert.NotContains(t, m.Labels, "unit")
+	}
+	// a sensor not reporting a currency still reports the amount
+	m := process(t, DeviceClassMonetary, "", "12.34")
+	assert.Equal(t, 12.34, m.Value)
+	assert.NotContains(t, m.Labels, "currency")
+}
+
 // TestScalarVOCSharedMetric checks both VOC device classes land in one metric
 func TestScalarVOCSharedMetric(t *testing.T) {
 	mass := process(t, DeviceClassVolatileOrganicCompounds, "µg/m³", "300")
@@ -399,6 +417,11 @@ func TestScalarAllUnitsCovered(t *testing.T) {
 	for class, def := range scalarSensors {
 		require.NotEmpty(t, def.metric, "%s has no metric name", class)
 		require.NotEmpty(t, def.unit, "%s has no target unit", class)
+		if def.passthrough {
+			require.Empty(t, def.units, "passthrough %s accepts any unit, it should list none", class)
+			require.NotEmpty(t, def.unitLabel, "passthrough %s must report the unit as a label", class)
+			continue
+		}
 		require.NotEmpty(t, def.units, "%s has no units", class)
 		for unit, c := range def.units {
 			require.NotNil(t, c.convert, "%s/%s has no conversion", class, unit)

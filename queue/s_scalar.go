@@ -16,9 +16,11 @@ type ScalarSensor struct {
 	device string
 	sensor string
 	metric string
-	// unit is only set for device classes mixing incompatible dimensions
-	// (like ppm and µg/m³ for gas concentration), else it stays empty
-	unit       string
+	// unitLabel is the label name carrying the unit, only set for device
+	// classes mixing dimensions we can't convert between (like ppm and µg/m³
+	// for gas concentration, or a currency code for monetary)
+	unitLabel  string
+	unitValue  string
 	conversion func(float64) float64
 	queue      chan Metric
 }
@@ -31,8 +33,8 @@ func (t *ScalarSensor) ProcessMessage(msg mqtt.Message) error {
 			"sensor": t.sensor,
 		},
 	}
-	if t.unit != "" {
-		metric.Labels["unit"] = t.unit
+	if t.unitLabel != "" && t.unitValue != "" {
+		metric.Labels[t.unitLabel] = t.unitValue
 	}
 	v, err := strconv.ParseFloat(string(msg.Payload()), 64)
 	if err != nil {
@@ -56,27 +58,31 @@ func NewScalarSensor(log *zap.SugaredLogger, discovery ESPHomeDiscovery, out cha
 		return nil
 	}
 	s := &ScalarSensor{
-		device: discovery.Dev.Name,
-		sensor: discovery.Name,
-		metric: def.metric,
-		queue:  out,
+		device:    discovery.Dev.Name,
+		sensor:    discovery.Name,
+		metric:    def.metric,
+		unitLabel: def.unitLabel,
+		queue:     out,
+	}
+	if def.passthrough {
+		// there is nothing to convert between (no fixed exchange rate between
+		// currencies), so the unit is reported as a label verbatim
+		s.conversion = func(v float64) float64 { return v }
+		s.unitValue = strings.TrimSpace(discovery.Unit)
+		return s
 	}
 	c, ok := def.lookup(discovery.Unit)
 	if !ok {
 		log.Warnf("sensor [%s/%s] has unknown %s unit [%s], passing value through unconverted",
 			discovery.Dev.Name, discovery.Name, discovery.DeviceClass, discovery.Unit)
 		s.conversion = func(v float64) float64 { return v }
-		if def.unitLabel {
-			s.unit = discovery.Unit
-		}
+		s.unitValue = discovery.Unit
 		return s
 	}
 	s.conversion = c.convert
-	if def.unitLabel {
-		s.unit = c.unit
-		if s.unit == "" {
-			s.unit = def.unit
-		}
+	s.unitValue = c.unit
+	if s.unitValue == "" {
+		s.unitValue = def.unit
 	}
 	return s
 }

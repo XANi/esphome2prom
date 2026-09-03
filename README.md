@@ -38,6 +38,7 @@ read (hPa instead of Pa, kWh instead of J, m³/h instead of m³/s).
 | `illuminance` | `illuminance` | lx |
 | `irradiance` | `irradiance` | W/m² |
 | `moisture` | `moisture` | % |
+| `monetary` | `monetary` | as reported, in `currency` label |
 | `nitrogen_dioxide` | `nitrogen_dioxide` | ppm or µg/m³, in `unit` label |
 | `nitrogen_monoxide` | `nitrogen_monoxide` | ppm or µg/m³, in `unit` label |
 | `nitrous_oxide` | `nitrous_oxide` | ppm or µg/m³, in `unit` label |
@@ -72,11 +73,12 @@ read (hPa instead of Pa, kWh instead of J, m³/h instead of m³/s).
 
 Notes:
 
-- Device classes that mix dimensions we can't convert between get an `unit`
-  label instead. ppm and µg/m³ need the gas molar mass plus ambient temperature
-  and pressure to relate, and dB/dBA are different weightings of the same
-  measurement.
-- `enum` and `monetary` carry non-numeric state and are ignored.
+- Device classes that mix dimensions we can't convert between report the unit as
+  a label instead. ppm and µg/m³ need the gas molar mass plus ambient
+  temperature and pressure to relate, dB/dBA are different weightings of the
+  same measurement, and currencies have no fixed exchange rate. `monetary` uses
+  a `currency` label holding the ISO 4217 code, the rest use `unit`.
+- `enum` carries non-numeric state and is ignored.
 - Set `device_class: aqi` on an esphome sensor if you also want the `count` of
   every particle.
 - An unrecognized unit is logged and the value is passed through unconverted
