@@ -6,13 +6,86 @@ esphome2prom listens to ESPHome MQTT discovery and sensor topics, converts ESPHo
 
 ### Supported sensor types
 
-See `queue/sensor.go` and `queue/queue.go` for adding more
+All numeric [Home Assistant sensor device classes](https://www.home-assistant.io/integrations/sensor/#device-class)
+are handled. Values are converted to the unit in the table below - either the SI
+unit, or the unit commonly used in Europe where that is the one people actually
+read (hPa instead of Pa, kWh instead of J, m³/h instead of m³/s).
 
-- temperature
-- humidity
-- CO2
-- PM1/2.5/4/10 (if you also want `count` of every particle set `device_class: aqi` in esphome sensor
+| device class | metric | unit |
+| --- | --- | --- |
+| `absolute_humidity` | `absolute_humidity` | g/m³ |
+| `apparent_power` | `apparent_power` | VA |
+| `aqi` | `air_quality` | as reported, in `unit` label |
+| `area` | `area` | m² |
+| `atmospheric_pressure`, `pressure` | `pressure` | hPa |
+| `battery` | `battery` | % |
+| `blood_glucose_concentration` | `blood_glucose` | mmol/L |
+| `carbon_dioxide` | `co2` | ppm |
+| `carbon_monoxide` | `carbon_monoxide` | ppm or µg/m³, in `unit` label |
+| `conductivity` | `conductivity` | µS/cm |
+| `current` | `current` | A |
+| `data_rate` | `data_rate` | bit/s |
+| `data_size` | `data_size` | B |
+| `date` | `date` | unix epoch seconds |
+| `distance` | `distance` | m |
+| `duration` | `duration` | s |
+| `energy` | `energy` | kWh |
+| `energy_distance` | `energy_distance` | kWh/100km |
+| `energy_storage` | `energy_storage` | kWh |
+| `frequency` | `frequency` | Hz |
+| `gas` | `gas` | m³ |
+| `humidity` | `humidity` | % |
+| `illuminance` | `illuminance` | lx |
+| `irradiance` | `irradiance` | W/m² |
+| `moisture` | `moisture` | % |
+| `nitrogen_dioxide` | `nitrogen_dioxide` | ppm or µg/m³, in `unit` label |
+| `nitrogen_monoxide` | `nitrogen_monoxide` | ppm or µg/m³, in `unit` label |
+| `nitrous_oxide` | `nitrous_oxide` | ppm or µg/m³, in `unit` label |
+| `ozone` | `ozone` | ppm or µg/m³, in `unit` label |
+| `ph` | `ph` | pH |
+| `pm1`, `pm25`, `pm4`, `pm10` | `air_quality` | as reported, in `unit` label |
+| `power` | `power` | W |
+| `power_factor` | `power_factor` | % |
+| `precipitation` | `precipitation` | mm |
+| `precipitation_intensity` | `precipitation_intensity` | mm/h |
+| `radon` | `radon` | Bq/m³ |
+| `reactive_energy` | `reactive_energy` | kvarh |
+| `reactive_power` | `reactive_power` | var |
+| `signal_strength` | `signal_strength` | dB or dBm, in `unit` label |
+| `sound_pressure` | `sound_pressure` | dB or dBA, in `unit` label |
+| `speed` | `speed` | m/s |
+| `sulphur_dioxide` | `sulphur_dioxide` | ppm or µg/m³, in `unit` label |
+| `temperature` | `temperature` | °C |
+| `temperature_delta` | `temperature_delta` | K |
+| `timestamp` | `timestamp` | unix epoch seconds |
+| `uptime` | `uptime` | unix epoch seconds of boot time |
+| `volatile_organic_compounds` | `voc` | µg/m³, in `unit` label |
+| `volatile_organic_compounds_parts` | `voc` | ppm, in `unit` label |
+| `voltage` | `voltage` | V |
+| `volume` | `volume` | m³ |
+| `volume_flow_rate` | `volume_flow_rate` | m³/h |
+| `volume_storage` | `volume_storage` | m³ |
+| `water` | `water` | m³ |
+| `weight` | `weight` | kg |
+| `wind_direction` | `wind_direction` | ° |
+| `wind_speed` | `wind_speed` | m/s |
 
+Notes:
+
+- Device classes that mix dimensions we can't convert between get an `unit`
+  label instead. ppm and µg/m³ need the gas molar mass plus ambient temperature
+  and pressure to relate, and dB/dBA are different weightings of the same
+  measurement.
+- `enum` and `monetary` carry non-numeric state and are ignored.
+- Set `device_class: aqi` on an esphome sensor if you also want the `count` of
+  every particle.
+- An unrecognized unit is logged and the value is passed through unconverted
+  rather than dropped.
+
+Most device classes go through the conversion table in `queue/s_scalar_units.go`,
+which is where you change a target unit or add a unit an esphome sensor reports.
+Device classes needing more than a unit conversion get their own `queue/s_*.go`
+file and a case in the switch in `queue/queue.go`.
 
 ## How it works 
 
@@ -87,7 +160,7 @@ Note: Most runtime options are controlled via CLI flags and environment variable
 
 - nodes called `ignoreme` will be ignored. This is so new esphome node can be tested before metrics are being sent 
 - Metrics are emitted as simple Prometheus metrics (name, labels, value, timestamp) via the configured remote-write URL.
-- Temperature sensors are converted to Celsius if unit indicates Kelvin or Fahrenheit. Metric names and label keys follow simple conventions (device, sensor name, plus any `extra-labels` provided).
+- Values are converted to the unit listed in [Supported sensor types](#supported-sensor-types). Metric names and label keys follow simple conventions (device, sensor name, plus any `extra-labels` provided).
 
 ## Development / Local web assets
 

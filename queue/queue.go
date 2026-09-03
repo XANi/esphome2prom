@@ -174,8 +174,19 @@ func (q *Queue) addSubscriptions() {
 			case "": // ignore unrelated messages
 				sensorNotFound = true
 			default:
-				sensorNotFound = true
-				q.l.Infof("[%s] unknown device class [%s]", m.Topic(), d.DeviceClass)
+				// everything that is just "parse a number, convert the unit"
+				// is handled by the conversion table in s_scalar_units.go
+				if s := NewScalarSensor(q.l.Named(m.Topic()), d, q.sendQueue); s != nil {
+					q.sensorMap[d.StateTopic] = s
+				} else if s := NewTimestampSensor(q.l.Named(m.Topic()), d, q.sendQueue); s != nil {
+					q.sensorMap[d.StateTopic] = s
+				} else if nonNumericDeviceClass[d.DeviceClass] {
+					sensorNotFound = true
+					q.l.Debugf("[%s] ignoring non numeric device class [%s]", m.Topic(), d.DeviceClass)
+				} else {
+					sensorNotFound = true
+					q.l.Infof("[%s] unknown device class [%s]", m.Topic(), d.DeviceClass)
+				}
 			}
 			q.Unlock()
 			if !sensorNotFound {
