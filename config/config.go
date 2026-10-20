@@ -16,6 +16,7 @@ type Config struct {
 	PrometheusPrefix   string `yaml:"prometheus_prefix"`
 	Debug              bool   `yaml:"debug"`
 	PProfAddress       string `yaml:"pprof_address"`
+	UseRetainedState   bool   `yaml:"use_retained_state"`
 	ExtraLabels        map[string]string
 }
 

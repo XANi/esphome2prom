@@ -20,6 +20,8 @@ type Queue struct {
 	cfg       *Config
 	l         *zap.SugaredLogger
 	sensorMap map[string]Sensor
+	// discovery config topic -> state topic, so empty (removal) configs can find their sensor
+	configMap map[string]string
 	sendQueue chan Metric
 	sync.RWMutex
 }
@@ -30,6 +32,8 @@ type Config struct {
 	ExtraLabels map[string]string
 	Prefix      string
 	Debug       bool
+	// process retained state messages. Off by default as they carry a value from unknown time in the past
+	UseRetainedState bool
 }
 
 func New(cfg *Config) (*Queue, error) {
@@ -39,6 +43,7 @@ func New(cfg *Config) (*Queue, error) {
 	}
 	q := &Queue{
 		sensorMap: map[string]Sensor{},
+		configMap: map[string]string{},
 		cfg:       cfg,
 		sendQueue: make(chan Metric, 128),
 		l:         cfg.Logger,
@@ -125,95 +130,134 @@ func New(cfg *Config) (*Queue, error) {
 func (q *Queue) addSubscriptions() {
 	q.l.Debugf("adding subscriptions")
 	q.client.Subscribe("homeassistant/#", 0, func(c mqtt.Client, m mqtt.Message) {
-		d := ESPHomeDiscovery{}
-		// wildcard must be last character in the topic so we can't just do `homeassistant/#/config` here
-		if !strings.HasSuffix(m.Topic(), "/config") {
-			return
-		}
-		err := json.Unmarshal(m.Payload(), &d)
-		if err != nil {
-			q.cfg.Logger.Warnf("could not decode discovery %s: %s\n", m.Topic(), string(m.Payload()))
-			return
-		}
-		if q.cfg.Debug {
-			q.cfg.Logger.Debugf("received %s: %+v\n", m.Topic(), pp.Sprint(&d))
-		}
-		if d.Dev.Name == "ignoreme" {
-			q.l.Infof("ignoring %s", m.Topic())
-			return
-		}
-		// https://www.home-assistant.io/integrations/sensor/#device-class
-		if d.StateTopic != "" {
-			sensorNotFound := false
-			q.Lock()
-			switch d.DeviceClass {
-			case DeviceClassTemperature:
-				q.sensorMap[d.StateTopic] = NewTemperatureSensor(q.l.Named(m.Topic()), d, q.sendQueue)
-			case DeviceClassPressure:
-				q.sensorMap[d.StateTopic] = NewPressureSensor(q.l.Named(m.Topic()), d, q.sendQueue)
-			case DeviceClassHumidity:
-				q.sensorMap[d.StateTopic] = NewHumiditySensor(q.l.Named(m.Topic()), d, q.sendQueue)
-			case DeviceClassSignalStrength:
-				q.sensorMap[d.StateTopic] = NewSignalStrengthSensor(q.l.Named(m.Topic()), d, q.sendQueue)
-			case DeviceClassVoltage:
-				q.sensorMap[d.StateTopic] = NewVoltageSensor(q.l.Named(m.Topic()), d, q.sendQueue)
-			case DeviceClassCurrent:
-				q.sensorMap[d.StateTopic] = NewCurrentSensor(q.l.Named(m.Topic()), d, q.sendQueue)
-			case DeviceClassCO2:
-				q.sensorMap[d.StateTopic] = NewCO2Sensor(q.l.Named(m.Topic()), d, q.sendQueue)
-			case DeviceClassParticulate1:
-				q.sensorMap[d.StateTopic] = NewParticulateSensor1(q.l.Named(m.Topic()), d, q.sendQueue)
-			case DeviceClassParticulate25:
-				q.sensorMap[d.StateTopic] = NewParticulateSensor25(q.l.Named(m.Topic()), d, q.sendQueue)
-			case DeviceClassParticulate4:
-				q.sensorMap[d.StateTopic] = NewParticulateSensor4(q.l.Named(m.Topic()), d, q.sendQueue)
-			case DeviceClassParticulate10:
-				q.sensorMap[d.StateTopic] = NewParticulateSensor10(q.l.Named(m.Topic()), d, q.sendQueue)
-			case DeviceClassParticulateSize:
-				q.sensorMap[d.StateTopic] = NewParticulateSensorCount10(q.l.Named(m.Topic()), d, q.sendQueue)
-			case "": // ignore unrelated messages
-				sensorNotFound = true
-			default:
-				// everything that is just "parse a number, convert the unit"
-				// is handled by the conversion table in s_scalar_units.go
-				if s := NewScalarSensor(q.l.Named(m.Topic()), d, q.sendQueue); s != nil {
-					q.sensorMap[d.StateTopic] = s
-				} else if s := NewTimestampSensor(q.l.Named(m.Topic()), d, q.sendQueue); s != nil {
-					q.sensorMap[d.StateTopic] = s
-				} else if nonNumericDeviceClass[d.DeviceClass] {
-					sensorNotFound = true
-					q.l.Debugf("[%s] ignoring non numeric device class [%s]", m.Topic(), d.DeviceClass)
-				} else {
-					sensorNotFound = true
-					q.l.Infof("[%s] unknown device class [%s]", m.Topic(), d.DeviceClass)
-				}
-			}
-			q.Unlock()
-			if !sensorNotFound {
-				q.l.Infof("adding %s sensor under %s", d.DeviceClass, d.StateTopic)
-			}
-		}
+		q.handleDiscovery(m)
 	})
 	// this path need to be pretty exact to not catch the discovery path from above
 	q.client.Subscribe("+/sensor/+/state", 0, func(c mqtt.Client, m mqtt.Message) {
-		if strings.HasPrefix(m.Topic(), "homeassistant/") {
-			return
-		}
-		if strings.Contains(m.Topic(), "ignoreme/") {
-			return
-		}
-		q.RLock() // optimize that lock out
-		if f, ok := q.sensorMap[m.Topic()]; ok {
-			if q.cfg.Debug {
-				q.l.Debugf("sensor %s: %s", m.Topic(), string(m.Payload()))
-			}
-			err := f.ProcessMessage(m)
-			if err != nil {
-				q.l.Warnf("could not process message %s: %s\n", m.Topic(), string(m.Payload()))
-			}
-		} else if q.cfg.Debug {
-			q.l.Warnf("unhandled sensor: %s: %s", m.Topic(), string(m.Payload()))
-		}
-		q.RUnlock()
+		q.handleState(m)
 	})
+}
+
+func (q *Queue) handleDiscovery(m mqtt.Message) {
+	d := ESPHomeDiscovery{}
+	// wildcard must be last character in the topic so we can't just do `homeassistant/#/config` here
+	if !strings.HasSuffix(m.Topic(), "/config") {
+		return
+	}
+	// empty config is how HA/ESPHome signal removal of the entity
+	if len(m.Payload()) == 0 {
+		q.removeSensor(m.Topic())
+		return
+	}
+	err := json.Unmarshal(m.Payload(), &d)
+	if err != nil {
+		q.cfg.Logger.Warnf("could not decode discovery %s: %s\n", m.Topic(), string(m.Payload()))
+		return
+	}
+	if q.cfg.Debug {
+		q.cfg.Logger.Debugf("received %s: %+v\n", m.Topic(), pp.Sprint(&d))
+	}
+	if d.Dev.Name == "ignoreme" {
+		q.l.Infof("ignoring %s", m.Topic())
+		return
+	}
+	// https://www.home-assistant.io/integrations/sensor/#device-class
+	if d.StateTopic != "" {
+		sensorNotFound := false
+		q.Lock()
+		// forget the previous registration, the config might have changed state topic or device class
+		if old, ok := q.configMap[m.Topic()]; ok {
+			delete(q.sensorMap, old)
+			delete(q.configMap, m.Topic())
+		}
+		switch d.DeviceClass {
+		case DeviceClassTemperature:
+			q.sensorMap[d.StateTopic] = NewTemperatureSensor(q.l.Named(m.Topic()), d, q.sendQueue)
+		case DeviceClassPressure:
+			q.sensorMap[d.StateTopic] = NewPressureSensor(q.l.Named(m.Topic()), d, q.sendQueue)
+		case DeviceClassHumidity:
+			q.sensorMap[d.StateTopic] = NewHumiditySensor(q.l.Named(m.Topic()), d, q.sendQueue)
+		case DeviceClassSignalStrength:
+			q.sensorMap[d.StateTopic] = NewSignalStrengthSensor(q.l.Named(m.Topic()), d, q.sendQueue)
+		case DeviceClassVoltage:
+			q.sensorMap[d.StateTopic] = NewVoltageSensor(q.l.Named(m.Topic()), d, q.sendQueue)
+		case DeviceClassCurrent:
+			q.sensorMap[d.StateTopic] = NewCurrentSensor(q.l.Named(m.Topic()), d, q.sendQueue)
+		case DeviceClassCO2:
+			q.sensorMap[d.StateTopic] = NewCO2Sensor(q.l.Named(m.Topic()), d, q.sendQueue)
+		case DeviceClassParticulate1:
+			q.sensorMap[d.StateTopic] = NewParticulateSensor1(q.l.Named(m.Topic()), d, q.sendQueue)
+		case DeviceClassParticulate25:
+			q.sensorMap[d.StateTopic] = NewParticulateSensor25(q.l.Named(m.Topic()), d, q.sendQueue)
+		case DeviceClassParticulate4:
+			q.sensorMap[d.StateTopic] = NewParticulateSensor4(q.l.Named(m.Topic()), d, q.sendQueue)
+		case DeviceClassParticulate10:
+			q.sensorMap[d.StateTopic] = NewParticulateSensor10(q.l.Named(m.Topic()), d, q.sendQueue)
+		case DeviceClassParticulateSize:
+			q.sensorMap[d.StateTopic] = NewParticulateSensorCount10(q.l.Named(m.Topic()), d, q.sendQueue)
+		case "": // ignore unrelated messages
+			sensorNotFound = true
+		default:
+			// everything that is just "parse a number, convert the unit"
+			// is handled by the conversion table in s_scalar_units.go
+			if s := NewScalarSensor(q.l.Named(m.Topic()), d, q.sendQueue); s != nil {
+				q.sensorMap[d.StateTopic] = s
+			} else if s := NewTimestampSensor(q.l.Named(m.Topic()), d, q.sendQueue); s != nil {
+				q.sensorMap[d.StateTopic] = s
+			} else if nonNumericDeviceClass[d.DeviceClass] {
+				sensorNotFound = true
+				q.l.Debugf("[%s] ignoring non numeric device class [%s]", m.Topic(), d.DeviceClass)
+			} else {
+				sensorNotFound = true
+				q.l.Infof("[%s] unknown device class [%s]", m.Topic(), d.DeviceClass)
+			}
+		}
+		if !sensorNotFound {
+			q.configMap[m.Topic()] = d.StateTopic
+		}
+		q.Unlock()
+		if !sensorNotFound {
+			q.l.Infof("adding %s sensor under %s", d.DeviceClass, d.StateTopic)
+		}
+	}
+}
+
+func (q *Queue) handleState(m mqtt.Message) {
+	if strings.HasPrefix(m.Topic(), "homeassistant/") {
+		return
+	}
+	if strings.Contains(m.Topic(), "ignoreme/") {
+		return
+	}
+	if m.Retained() && !q.cfg.UseRetainedState {
+		if q.cfg.Debug {
+			q.l.Debugf("ignoring retained state %s: %s", m.Topic(), string(m.Payload()))
+		}
+		return
+	}
+	q.RLock() // optimize that lock out
+	if f, ok := q.sensorMap[m.Topic()]; ok {
+		if q.cfg.Debug {
+			q.l.Debugf("sensor %s: %s", m.Topic(), string(m.Payload()))
+		}
+		err := f.ProcessMessage(m)
+		if err != nil {
+			q.l.Warnf("could not process message %s: %s\n", m.Topic(), string(m.Payload()))
+		}
+	} else if q.cfg.Debug {
+		q.l.Warnf("unhandled sensor: %s: %s", m.Topic(), string(m.Payload()))
+	}
+	q.RUnlock()
+}
+
+func (q *Queue) removeSensor(configTopic string) {
+	q.Lock()
+	defer q.Unlock()
+	stateTopic, ok := q.configMap[configTopic]
+	if !ok {
+		return
+	}
+	delete(q.sensorMap, stateTopic)
+	delete(q.configMap, configTopic)
+	q.l.Infof("removing sensor under %s (empty discovery config on %s)", stateTopic, configTopic)
 }

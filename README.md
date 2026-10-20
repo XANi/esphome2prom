@@ -120,6 +120,12 @@ Flags
 
 - --pprof-addr        If set, starts pprof on the provided address (e.g. `127.0.0.1:6060`)
 
+- --use-retained-state  Use retained sensor state messages (default `false`)
+  or env var `USE_RETAINED_STATE`.
+  ESPHome retains sensor state, so on every MQTT (re)connect the broker replays the last value of every sensor it ever saw,
+  including removed or offline ones. Those values get the current timestamp, so with `--use-retained-state`
+  stale data shows up in Prometheus looking fresh.
+
 - --extra-labels      Comma-separated `key=value` pairs (or use the equivalent env/flag mapping) that will be added to every metric. By default includes the host name.
 
 - --debug             Enable debug logging
@@ -163,6 +169,28 @@ Note: Most runtime options are controlled via CLI flags and environment variable
 - nodes called `ignoreme` will be ignored. This is so new esphome node can be tested before metrics are being sent 
 - Metrics are emitted as simple Prometheus metrics (name, labels, value, timestamp) via the configured remote-write URL.
 - Values are converted to the unit listed in [Supported sensor types](#supported-sensor-types). Metric names and label keys follow simple conventions (device, sensor name, plus any `extra-labels` provided).
+
+## Removing stale sensors
+
+ESPHome publishes discovery configs (`homeassistant/<component>/<node>/<object>/config`) as retained messages and
+never clears them. Removing or renaming a sensor in the ESPHome YAML leaves the old config on the broker,
+so both Home Assistant and esphome2prom keep seeing the sensor.
+
+To clear them, after removing or renaming sensors run:
+
+```
+esphome clean-mqtt <node>.yaml
+```
+
+That removes every retained message under `homeassistant/+/<node>/#`. The node publishes its current discovery again
+when it reconnects. To remove a single sensor, publish an empty retained message to its config topic:
+
+```
+mosquitto_pub -r -n -t homeassistant/sensor/<node>/<object>/config
+```
+
+esphome2prom drops a sensor as soon as it receives an empty config for it, no restart needed.
+It also drops the old sensor when a discovery config changes its state topic.
 
 ## Development / Local web assets
 

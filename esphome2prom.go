@@ -127,6 +127,13 @@ func main() {
 			Value: "",
 			Usage: "prefix for metrics name",
 		},
+		&cli.BoolFlag{
+			Name:  "use-retained-state",
+			Usage: "use retained sensor state messages. WARNING: if enabled, retained values of removed or offline sensors are re-sent with the current timestamp on every MQTT (re)connect, producing stale data that looks fresh",
+			Sources: cli.NewValueSourceChain(
+				cli.EnvVar("USE_RETAINED_STATE"),
+			),
+		},
 		&cli.StringMapFlag{
 			Name: "extra-labels",
 			Value: map[string]string{
@@ -155,6 +162,7 @@ func main() {
 			PProfAddress:       c.String("pprof-addr"),
 			ExtraLabels:        c.StringMap("extra-labels"),
 			PrometheusPrefix:   c.String("prometheus-prefix"),
+			UseRetainedState:   c.Bool("use-retained-state"),
 		}
 		if c.String("config") != "" {
 			err := yamlcfg.LoadConfig(cfgFiles, &cfg)
@@ -192,11 +200,12 @@ func main() {
 			}()
 		}
 		_, err := queue.New(&queue.Config{
-			MQTTAddr:    cfg.MQTTAddress,
-			Logger:      log.Named("mq"),
-			ExtraLabels: cfg.ExtraLabels,
-			Prefix:      cfg.PrometheusPrefix,
-			Debug:       debug,
+			MQTTAddr:         cfg.MQTTAddress,
+			Logger:           log.Named("mq"),
+			ExtraLabels:      cfg.ExtraLabels,
+			Prefix:           cfg.PrometheusPrefix,
+			Debug:            debug,
+			UseRetainedState: cfg.UseRetainedState,
 		})
 		if err != nil {
 			log.Panicf("error starting queue listener: %s", err)
