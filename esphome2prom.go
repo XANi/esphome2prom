@@ -161,7 +161,7 @@ func main() {
 			Debug:              c.Bool("debug"),
 			PProfAddress:       c.String("pprof-addr"),
 			ExtraLabels:        c.StringMap("extra-labels"),
-			PrometheusPrefix:   c.String("prometheus-prefix"),
+			PrometheusPrefix:   c.String("prefix"),
 			UseRetainedState:   c.Bool("use-retained-state"),
 		}
 		if c.String("config") != "" {
