@@ -25,7 +25,7 @@ func (c *Config) GetDefaultConfig() string {
 	cfg := Config{
 		ListenAddress:      "127.0.0.1:3001",
 		MQTTAddress:        "tcp://mqtt:mqtt@example.com:1880",
-		PrometheusWriteURL: "http://cthulhu.home.zxz.li:8480/insert/999:0/prometheus/api/v1/write",
+		PrometheusWriteURL: "http://example.com:8480/insert/999:0/prometheus/api/v1/write",
 		PrometheusPrefix:   "example_",
 		Debug:              true,
 		PProfAddress:       "127.0.0.1:6060",
