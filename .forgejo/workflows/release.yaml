@@ -46,12 +46,27 @@ jobs:
           hdr="Authorization: token ${TOKEN}"
           case "$tag" in *-*) pre=true ;; *) pre=false ;; esac
 
+          # release notes = the annotated tag's message (signature dropped);
+          # a lightweight tag has none, so the release body stays empty
+          body=""
+          if [ "$(git cat-file -t "refs/tags/${tag}")" = tag ]; then
+            body=$(git tag -l --format='%(contents)' "$tag" \
+                   | sed -E '/^-----BEGIN (PGP|SSH) SIGNATURE-----$/,$d')
+          fi
+          printf 'release notes:\n%s\n' "${body:-(none)}"
+
           id=$(curl -sf -H "$hdr" "${api}/releases/tags/${tag}" | jq -r '.id // empty' || true)
           if [ -z "$id" ]; then
-            id=$(jq -n --arg t "$tag" --argjson pre "$pre" \
-                   '{tag_name:$t, name:$t, draft:false, prerelease:$pre}' \
+            id=$(jq -n --arg t "$tag" --arg b "$body" --argjson pre "$pre" \
+                   '{tag_name:$t, name:$t, body:$b, draft:false, prerelease:$pre}' \
                  | curl -sf -X POST -H "$hdr" -H 'Content-Type: application/json' \
                      --data @- "${api}/releases" | jq -r .id)
+          elif [ -n "$body" ]; then
+            # re-run: keep the existing release in step with the tag
+            # (but don't blank a hand-written body when the tag has no notes)
+            jq -n --arg b "$body" '{body:$b}' \
+              | curl -sf -X PATCH -H "$hdr" -H 'Content-Type: application/json' \
+                  --data @- "${api}/releases/${id}" >/dev/null
           fi
           echo "release id: $id"
 
