@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.1 (2026-12-07)
+
+Exports Ah/mAh sensors and makes every option settable from the config file.
+
+### Fixed
+- Ah/mAh sensors without a device class are now exported as `charge` instead of being dropped.
+- All options, including `prometheus_write_url`, can now be set from the config file alone.
+
 ## v0.1.0 (2026-12-07)
 
 Support for every numeric Home Assistant sensor type, a much sturdier MQTT connection, and cleanup of removed sensors.
