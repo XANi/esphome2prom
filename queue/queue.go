@@ -157,7 +157,7 @@ func (q *Queue) handleDiscovery(m mqtt.Message) {
 	if q.cfg.Debug {
 		q.cfg.Logger.Debugf("received %s: %+v\n", m.Topic(), pp.Sprint(&d))
 	}
-	if d.Dev.Name == "ignoreme" {
+	if strings.HasPrefix(d.Dev.Name, "ignoreme") {
 		q.l.Infof("ignoring %s", m.Topic())
 		return
 	}
@@ -226,7 +226,7 @@ func (q *Queue) handleState(m mqtt.Message) {
 	if strings.HasPrefix(m.Topic(), "homeassistant/") {
 		return
 	}
-	if strings.Contains(m.Topic(), "ignoreme/") {
+	if isIgnoredTopic(m.Topic()) {
 		return
 	}
 	if m.Retained() && !q.cfg.UseRetainedState {
@@ -260,4 +260,14 @@ func (q *Queue) removeSensor(configTopic string) {
 	delete(q.sensorMap, stateTopic)
 	delete(q.configMap, configTopic)
 	q.l.Infof("removing sensor under %s (empty discovery config on %s)", stateTopic, configTopic)
+}
+
+// isIgnoredTopic returns true if any segment of the topic starts with "ignoreme"
+func isIgnoredTopic(topic string) bool {
+	for _, seg := range strings.Split(topic, "/") {
+		if strings.HasPrefix(seg, "ignoreme") {
+			return true
+		}
+	}
+	return false
 }

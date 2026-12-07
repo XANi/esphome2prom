@@ -68,6 +68,7 @@ func TestSensorAdd(t *testing.T) {
 func TestSensorAddIgnored(t *testing.T) {
 	q := testQueue(false)
 	q.discover(testConfigTopic, discovery("temperature", testStateTopic, "ignoreme"))
+	q.discover("homeassistant/sensor/ignoreme-weather/temp/config", discovery("temperature", "ignoreme-weather/sensor/temp/state", "ignoreme-weather"))
 	q.discover("homeassistant/sensor/dev/temp/other", discovery("temperature", testStateTopic, "dev"))
 	q.discover("homeassistant/sensor/dev/enum/config", discovery("enum", "dev/sensor/enum/state", "dev"))
 	q.discover("homeassistant/sensor/dev/bad/config", "{not json")

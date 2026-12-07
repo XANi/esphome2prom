@@ -166,7 +166,7 @@ Note: Most runtime options are controlled via CLI flags and environment variable
 
 ## Metrics
 
-- nodes called `ignoreme` will be ignored. This is so new esphome node can be tested before metrics are being sent 
+- nodes with names starting with `ignoreme` (e.g. `ignoreme-weather`) will be ignored. This is so new esphome node can be tested before metrics are being sent 
 - Metrics are emitted as simple Prometheus metrics (name, labels, value, timestamp) via the configured remote-write URL.
 - Values are converted to the unit listed in [Supported sensor types](#supported-sensor-types). Metric names and label keys follow simple conventions (device, sensor name, plus any `extra-labels` provided).
 
