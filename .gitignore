@@ -48,6 +48,8 @@ esphome2prom
 esphome2prom.static
 *.arm
 *.arm64
+*.amd64
+SHA256SUMS
 *.386
 
 

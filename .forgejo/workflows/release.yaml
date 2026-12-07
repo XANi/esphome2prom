@@ -1,0 +1,68 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    runs-on: docker
+    container:
+      image: golang:1.25-bookworm
+    env:
+      BIN: esphome2prom
+      TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      # plain git instead of actions/checkout: the golang image has no node
+      - name: checkout
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraHeader="Authorization: basic ${auth}" fetch -q origin \
+            '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+          git checkout -q "${GITHUB_SHA}"
+
+      - name: deps
+        run: |
+          apt-get update -qq && apt-get install -y -qq jq >/dev/null
+          go mod download
+
+      - name: test
+        run: go test ./...
+
+      - name: build
+        run: |
+          make release
+          sha256sum ${BIN}.amd64 ${BIN}.arm ${BIN}.arm64 > SHA256SUMS
+          ls -l ${BIN}.* SHA256SUMS
+
+      - name: publish release
+        run: |
+          api="${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}"
+          tag="${GITHUB_REF_NAME}"
+          hdr="Authorization: token ${TOKEN}"
+          case "$tag" in *-*) pre=true ;; *) pre=false ;; esac
+
+          id=$(curl -sf -H "$hdr" "${api}/releases/tags/${tag}" | jq -r '.id // empty' || true)
+          if [ -z "$id" ]; then
+            id=$(jq -n --arg t "$tag" --argjson pre "$pre" \
+                   '{tag_name:$t, name:$t, draft:false, prerelease:$pre}' \
+                 | curl -sf -X POST -H "$hdr" -H 'Content-Type: application/json' \
+                     --data @- "${api}/releases" | jq -r .id)
+          fi
+          echo "release id: $id"
+
+          # drop assets with the same name so re-runs replace them
+          existing=$(curl -sf -H "$hdr" "${api}/releases/${id}/assets")
+          for f in ${BIN}.amd64 ${BIN}.arm ${BIN}.arm64 SHA256SUMS; do
+            name=$(basename "$f")
+            for aid in $(echo "$existing" | jq -r --arg n "$name" '.[] | select(.name==$n) | .id'); do
+              curl -sf -X DELETE -H "$hdr" "${api}/releases/${id}/assets/${aid}"
+            done
+            echo "uploading $name"
+            curl -sf -X POST -H "$hdr" -F "attachment=@${f}" \
+              "${api}/releases/${id}/assets?name=${name}" >/dev/null
+          done

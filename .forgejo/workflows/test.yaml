@@ -1,0 +1,28 @@
+name: test
+
+on:
+  push:
+    # tag pushes are tested by the release workflow
+    branches:
+      - '**'
+
+jobs:
+  test:
+    runs-on: docker
+    container:
+      image: golang:1.25-bookworm
+    env:
+      TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      # plain git instead of actions/checkout: the golang image has no node
+      - name: checkout
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraHeader="Authorization: basic ${auth}" fetch -q --depth=1 origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+
+      - name: test
+        run: go test ./...
