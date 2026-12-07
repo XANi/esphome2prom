@@ -90,9 +90,9 @@ func main() {
 	app.HideHelp = true
 	log.Infof("Starting %s version: %s", app.Name, version)
 	app.Flags = []cli.Flag{
-		&cli.BoolFlag{Name: "help, h", Usage: "show help"},
-		&cli.BoolFlag{Name: "debug, d", Usage: "enable debug logs"},
-		&cli.StringFlag{Name: "config, c",
+		&cli.BoolFlag{Name: "help", Aliases: []string{"h"}, Usage: "show help"},
+		&cli.BoolFlag{Name: "debug", Aliases: []string{"d"}, Usage: "enable debug logs"},
+		&cli.StringFlag{Name: "config", Aliases: []string{"c"},
 			Usage: "config file. Will be created if it does not exist",
 		},
 		&cli.StringFlag{
@@ -103,9 +103,8 @@ func main() {
 			),
 		},
 		&cli.StringFlag{
-			Name:     "mqtt-addr",
-			Usage:    "mqtt broker address",
-			Required: true,
+			Name:  "mqtt-addr",
+			Usage: "mqtt broker address",
 			Sources: cli.NewValueSourceChain(
 				cli.EnvVar("MQTT_ADDR"),
 			),
@@ -147,10 +146,6 @@ func main() {
 			cli.ShowAppHelp(c)
 			os.Exit(1)
 		}
-		if c.String("prometheus-write-url") == "" && c.String("listen-addr") == "" {
-			log.Panic("must specify --prometheus-write-url or --listen-addr")
-		}
-
 		cfgFiles := []string{
 			c.String("config"),
 		}
@@ -169,6 +164,13 @@ func main() {
 			if err != nil {
 				log.Fatal(err)
 			}
+		}
+		// checked after loading the config file, any of these can come from it
+		if cfg.MQTTAddress == "" {
+			log.Fatal("must specify --mqtt-addr or mqtt_address in config")
+		}
+		if cfg.PrometheusWriteURL == "" && cfg.ListenAddress == "" {
+			log.Fatal("must specify --prometheus-write-url/prometheus_write_url or --listen-addr/address in config")
 		}
 		debug = cfg.Debug
 		log.Debug("debug enabled")
@@ -201,6 +203,7 @@ func main() {
 		}
 		_, err := queue.New(&queue.Config{
 			MQTTAddr:         cfg.MQTTAddress,
+			WriteURL:         cfg.PrometheusWriteURL,
 			Logger:           log.Named("mq"),
 			ExtraLabels:      cfg.ExtraLabels,
 			Prefix:           cfg.PrometheusPrefix,

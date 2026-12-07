@@ -122,6 +122,13 @@ Flags
   or env var `LISTEN_ADDR`.
   That will start the http listener. 
 
+- --prometheus-write-url  Prometheus remote-write endpoint  
+  or env var `PROMETHEUS_WRITE_URL`
+
+- --prefix            Prefix added to every metric name
+
+- --config, -c        YAML config file, see [Configuration file](#configuration-file)
+
 - --pprof-addr        If set, starts pprof on the provided address (e.g. `127.0.0.1:6060`)
 
 - --use-retained-state  Use retained sensor state messages (default `false`)
@@ -132,10 +139,9 @@ Flags
 
 - --extra-labels      Comma-separated `key=value` pairs (or use the equivalent env/flag mapping) that will be added to every metric. By default includes the host name.
 
-- --debug             Enable debug logging
+- --debug, -d         Enable debug logging
 
-- Environment:
-    - PROMETHEUS_WRITE_URL — URL of the Prometheus remote-write endpoint. If not set, writing metrics will be disabled or fail depending on config.
+`--mqtt-addr` and one of `--prometheus-write-url`/`--listen-addr` are required, either as flags or in the config file.
 
 Example:
 ```
@@ -151,22 +157,23 @@ export MQTT_ADDR="tcp://user:pass@mqtt.example.local:1883"
 export PROMETHEUS_WRITE_URL="https://prometheus-remote-write.example/api/v1/write"
 ./esphome2prom --listen-addr 0.0.0.0:3001
 
-## Configuration files
+## Configuration file
 
-The program uses `yamlcfg` to optionally load configuration from a list of files (examples shown in code):
-
-- `$HOME/.config/my/cnf.yaml`
-- `./cfg/config.yaml`
-- `/etc/my/cnf.yaml`
-
-The repository contains a minimal `config.Config` struct:
+Every flag can also be set in a YAML file passed with `--config`. If the file does not exist, it is created
+with example values. Keys present in the file override flags and environment variables.
 
 ```yaml
-# example config/config.yaml
-address: "0.0.0.0:3001"
+address: 127.0.0.1:3001          # --listen-addr
+mqtt_address: tcp://user:pass@mqtt.example.local:1883   # --mqtt-addr
+prometheus_write_url: https://prometheus-remote-write.example/api/v1/write  # --prometheus-write-url
+prometheus_prefix: ""            # --prefix
+debug: false                     # --debug
+pprof_address: ""                # --pprof-addr
+use_retained_state: false        # --use-retained-state
+extra_labels:                    # --extra-labels
+  host: myhost
+  location: home
 ```
-
-Note: Most runtime options are controlled via CLI flags and environment variables; the YAML config support is minimal in the current code.
 
 ## Metrics
 

@@ -10,14 +10,14 @@ type ConfigWithDefault interface {
 }
 
 type Config struct {
-	ListenAddress      string `yaml:"address"`
-	MQTTAddress        string `yaml:"mqtt_address"`
-	PrometheusWriteURL string `yaml:"prometheus_write_url"`
-	PrometheusPrefix   string `yaml:"prometheus_prefix"`
-	Debug              bool   `yaml:"debug"`
-	PProfAddress       string `yaml:"pprof_address"`
-	UseRetainedState   bool   `yaml:"use_retained_state"`
-	ExtraLabels        map[string]string
+	ListenAddress      string            `yaml:"address"`
+	MQTTAddress        string            `yaml:"mqtt_address"`
+	PrometheusWriteURL string            `yaml:"prometheus_write_url"`
+	PrometheusPrefix   string            `yaml:"prometheus_prefix"`
+	Debug              bool              `yaml:"debug"`
+	PProfAddress       string            `yaml:"pprof_address"`
+	UseRetainedState   bool              `yaml:"use_retained_state"`
+	ExtraLabels        map[string]string `yaml:"extra_labels"`
 }
 
 func (c *Config) GetDefaultConfig() string {

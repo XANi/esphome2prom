@@ -9,7 +9,6 @@ import (
 	"go.uber.org/zap"
 	"log"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -30,8 +29,10 @@ type Config struct {
 	MQTTAddr    string
 	Logger      *zap.SugaredLogger
 	ExtraLabels map[string]string
-	Prefix      string
-	Debug       bool
+	// WriteURL is the prometheus remote write endpoint
+	WriteURL string
+	Prefix   string
+	Debug    bool
 	// process retained state messages. Off by default as they carry a value from unknown time in the past
 	UseRetainedState bool
 }
@@ -96,7 +97,7 @@ func New(cfg *Config) (*Queue, error) {
 	//token := client.Publish("esphome/discover", 0, false, "hello mqtt")
 	//token.Wait()
 	promcfg := promwriter.Config{
-		URL:              os.Getenv("PROMETHEUS_WRITE_URL"),
+		URL:              cfg.WriteURL,
 		MaxBatchDuration: time.Second * 1,
 		MaxBatchLength:   10,
 		Logger:           cfg.Logger.Named("promwriter"),
