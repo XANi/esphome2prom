@@ -106,6 +106,8 @@ var conversionTests = []struct {
 	{DeviceClassCarbonMonoxide, "ppb", "5000", 5},
 	{DeviceClassCarbonMonoxide, "µg/m³", "5", 5},
 	{DeviceClassCarbonMonoxide, "mg/m³", "5", 5000},
+	{DeviceClassCharge, "Ah", "2.5", 2.5},
+	{DeviceClassCharge, "mAh", "2500", 2.5},
 	{DeviceClassConductivity, "S/cm", "1", 1e6},
 	{DeviceClassConductivity, "mS/cm", "1", 1000},
 	{DeviceClassConductivity, "µS/cm", "1413", 1413},

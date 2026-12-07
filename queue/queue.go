@@ -163,6 +163,12 @@ func (q *Queue) handleDiscovery(m mqtt.Message) {
 	}
 	// https://www.home-assistant.io/integrations/sensor/#device-class
 	if d.StateTopic != "" {
+		// some quantities have no HA device class at all (like Ah), recognize them by unit
+		if d.DeviceClass == "" {
+			if class, ok := deviceClassFromUnit(d.Unit); ok {
+				d.DeviceClass = class
+			}
+		}
 		sensorNotFound := false
 		q.Lock()
 		// forget the previous registration, the config might have changed state topic or device class
@@ -197,6 +203,10 @@ func (q *Queue) handleDiscovery(m mqtt.Message) {
 			q.sensorMap[d.StateTopic] = NewParticulateSensorCount10(q.l.Named(m.Topic()), d, q.sendQueue)
 		case "": // ignore unrelated messages
 			sensorNotFound = true
+			// only numeric sensors carry an unit, switches, buttons and text sensors don't
+			if d.Unit != "" {
+				q.l.Infof("[%s] sensor without device class, unit [%s] not recognized, ignoring", m.Topic(), d.Unit)
+			}
 		default:
 			// everything that is just "parse a number, convert the unit"
 			// is handled by the conversion table in s_scalar_units.go

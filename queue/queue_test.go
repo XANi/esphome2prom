@@ -76,6 +76,28 @@ func TestSensorAddIgnored(t *testing.T) {
 	assert.Empty(t, q.configMap)
 }
 
+// TestSensorNoDeviceClass checks sensors esphome sends without device class:
+// the ones with an unit we know get a class from it, the rest are skipped
+func TestSensorNoDeviceClass(t *testing.T) {
+	q := testQueue(false)
+	noClass := func(unit, stateTopic string) string {
+		return fmt.Sprintf(`{"unit_of_meas":%q,"stat_cla":"measurement","name":"x","stat_t":%q,"dev":{"name":"weather"}}`,
+			unit, stateTopic)
+	}
+	q.discover("homeassistant/sensor/weather/output_charge/config", noClass("Ah", "weather/sensor/output_charge/state"))
+	q.discover("homeassistant/sensor/weather/mah/config", noClass("mAh", "weather/sensor/mah/state"))
+	q.discover("homeassistant/sensor/weather/celsius/config", noClass("C", "weather/sensor/celsius/state"))
+	q.discover("homeassistant/sensor/weather/odd/config", noClass("furlongs", "weather/sensor/odd/state"))
+	q.discover("homeassistant/sensor/weather/unitless/config", noClass("", "weather/sensor/unitless/state"))
+	assert.Len(t, q.sensorMap, 2)
+
+	q.handleState(topicMessage{topic: "weather/sensor/mah/state", payload: "1500"})
+	require.Len(t, q.sendQueue, 1)
+	m := <-q.sendQueue
+	assert.Equal(t, "charge", m.Name)
+	assert.InEpsilon(t, 1.5, m.Value, 1e-9)
+}
+
 func TestSensorRemove(t *testing.T) {
 	q := testQueue(false)
 	q.discover(testConfigTopic, discovery("temperature", testStateTopic, "dev"))

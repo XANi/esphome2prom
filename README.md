@@ -21,6 +21,7 @@ read (hPa instead of Pa, kWh instead of J, m³/h instead of m³/s).
 | `battery` | `battery` | % |
 | `blood_glucose_concentration` | `blood_glucose` | mmol/L |
 | `carbon_dioxide` | `co2` | ppm |
+| (none, unit `Ah`/`mAh`) | `charge` | Ah |
 | `carbon_monoxide` | `carbon_monoxide` | ppm or µg/m³, in `unit` label |
 | `conductivity` | `conductivity` | µS/cm |
 | `current` | `current` | A |
@@ -79,6 +80,9 @@ Notes:
   same measurement, and currencies have no fixed exchange rate. `monetary` uses
   a `currency` label holding the ISO 4217 code, the rest use `unit`.
 - `enum` carries non-numeric state and is ignored.
+- Home Assistant has no device class for electric charge, so ESPHome sends `Ah`/`mAh`
+  sensors (battery monitors, coulomb counters) without one. They are recognized by unit
+  and exported as `charge`. Any other sensor without a device class is logged and ignored.
 - Set `device_class: aqi` on an esphome sensor if you also want the `count` of
   every particle.
 - An unrecognized unit is logged and the value is passed through unconverted

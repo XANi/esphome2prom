@@ -60,6 +60,28 @@ const (
 	DeviceClassWindSpeed                 DeviceClass = "wind_speed"
 )
 
+// DeviceClassCharge is not a Home Assistant device class: HA has none for
+// electric charge, so esphome sends Ah sensors (battery monitors, coulomb
+// counters) without any. Assigned by deviceClassFromUnit to such sensors
+const DeviceClassCharge DeviceClass = "charge"
+
+// unitOnlyDeviceClasses are picked for sensors without a device class when
+// their unit matches one of the class units. Only for units that can't be
+// mistaken for anything else: coulomb ("C") is left out as a bare "C" is more
+// likely a temperature sensor missing its device class
+var unitOnlyDeviceClasses = []DeviceClass{DeviceClassCharge}
+
+// deviceClassFromUnit finds the device class for a sensor that has a unit but
+// no device class
+func deviceClassFromUnit(unit string) (DeviceClass, bool) {
+	for _, class := range unitOnlyDeviceClasses {
+		if _, ok := scalarSensors[class].lookup(unit); ok {
+			return class, true
+		}
+	}
+	return "", false
+}
+
 // DeviceClassEnum carries non numeric state. Silently ignored instead of
 // spamming the log with "unknown device class"
 const DeviceClassEnum DeviceClass = "enum"
@@ -202,6 +224,13 @@ var scalarSensors = map[DeviceClass]*scalarDef{
 			"ppb":   convTo("ppm", 1e-3),
 			"ug/m3": convTo("µg/m³", 1),
 			"mg/m3": convTo("µg/m³", 1e3),
+		},
+	},
+	DeviceClassCharge: {
+		metric: "charge", unit: "Ah",
+		units: map[string]scalarUnit{
+			"mAh": conv(1e-3),
+			"Ah":  conv(1),
 		},
 	},
 	DeviceClassConductivity: {
