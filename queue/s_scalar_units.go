@@ -65,11 +65,16 @@ const (
 // counters) without any. Assigned by deviceClassFromUnit to such sensors
 const DeviceClassCharge DeviceClass = "charge"
 
+// DeviceClassPercent is not a Home Assistant device class either: generic
+// percentages (PID output/error, valve position, duty cycle) have none.
+// Assigned by deviceClassFromUnit to sensors reporting in % without a class
+const DeviceClassPercent DeviceClass = "percent"
+
 // unitOnlyDeviceClasses are picked for sensors without a device class when
 // their unit matches one of the class units. Only for units that can't be
 // mistaken for anything else: coulomb ("C") is left out as a bare "C" is more
 // likely a temperature sensor missing its device class
-var unitOnlyDeviceClasses = []DeviceClass{DeviceClassCharge}
+var unitOnlyDeviceClasses = []DeviceClass{DeviceClassCharge, DeviceClassPercent}
 
 // deviceClassFromUnit finds the device class for a sensor that has a unit but
 // no device class
@@ -81,6 +86,11 @@ func deviceClassFromUnit(unit string) (DeviceClass, bool) {
 	}
 	return "", false
 }
+
+// DeviceClassNumber is not a Home Assistant device class: assigned to every
+// number entity (a value settable from HA, like a PID gain or a setpoint),
+// whatever device class it was discovered with
+const DeviceClassNumber DeviceClass = "number"
 
 // DeviceClassEnum carries non numeric state. Silently ignored instead of
 // spamming the log with "unknown device class"
@@ -232,6 +242,19 @@ var scalarSensors = map[DeviceClass]*scalarDef{
 			"mAh": conv(1e-3),
 			"Ah":  conv(1),
 		},
+	},
+	DeviceClassPercent: {
+		// no "" entry: a sensor without both unit and device class tells
+		// nothing about what it measures
+		metric: "percent", unit: "%",
+		units: map[string]scalarUnit{
+			"%": conv(1),
+		},
+	},
+	DeviceClassNumber: {
+		// settings can be in any unit or none, reported unconverted with the
+		// unit as-is in the "unit" label (left out when there is no unit)
+		metric: "number", unit: "as reported", unitLabel: "unit", passthrough: true,
 	},
 	DeviceClassConductivity: {
 		metric: "conductivity", unit: "µS/cm",

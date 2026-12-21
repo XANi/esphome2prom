@@ -22,6 +22,8 @@ read (hPa instead of Pa, kWh instead of J, m³/h instead of m³/s).
 | `blood_glucose_concentration` | `blood_glucose` | mmol/L |
 | `carbon_dioxide` | `co2` | ppm |
 | (none, unit `Ah`/`mAh`) | `charge` | Ah |
+| (none, unit `%`) | `percent` | % |
+| (any `number` entity) | `number` | as reported, in `unit` label if set |
 | `carbon_monoxide` | `carbon_monoxide` | ppm or µg/m³, in `unit` label |
 | `conductivity` | `conductivity` | µS/cm |
 | `current` | `current` | A |
@@ -82,7 +84,13 @@ Notes:
 - `enum` carries non-numeric state and is ignored.
 - Home Assistant has no device class for electric charge, so ESPHome sends `Ah`/`mAh`
   sensors (battery monitors, coulomb counters) without one. They are recognized by unit
-  and exported as `charge`. Any other sensor without a device class is logged and ignored.
+  and exported as `charge`. Likewise generic percentages (PID error/output, valve position)
+  with unit `%` and no device class are exported as `percent`. Any other sensor without a
+  device class is logged and ignored.
+- `number` entities (values settable from Home Assistant, like PID gains or
+  setpoints) all go into the `number` metric, whatever their device class, so a
+  temperature setpoint doesn't end up in `temperature`. Their `min`/`max`/`step`
+  are ignored.
 - Set `device_class: aqi` on an esphome sensor if you also want the `count` of
   every particle.
 - An unrecognized unit is logged and the value is passed through unconverted
@@ -96,7 +104,8 @@ file and a case in the switch in `queue/queue.go`.
 ## How it works 
 
 - The daemon connects to an MQTT broker and subscribes to Home Assistant/ESPHome discovery topic (by default `homeassistant/#`) and common paths used for sensor data:
-  - `+/sensor/#` 
+  - `+/sensor/+/state`
+  - `+/number/+/state`
 - Sensor messages are converted metric units, enriched with configured labels, and pushed to a write queue that forwards metrics to the configured Prometheus remote write endpoint.
 
 

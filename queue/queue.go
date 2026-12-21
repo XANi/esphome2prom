@@ -137,6 +137,9 @@ func (q *Queue) addSubscriptions() {
 	q.client.Subscribe("+/sensor/+/state", 0, func(c mqtt.Client, m mqtt.Message) {
 		q.handleState(m)
 	})
+	q.client.Subscribe("+/number/+/state", 0, func(c mqtt.Client, m mqtt.Message) {
+		q.handleState(m)
+	})
 }
 
 func (q *Queue) handleDiscovery(m mqtt.Message) {
@@ -164,6 +167,12 @@ func (q *Queue) handleDiscovery(m mqtt.Message) {
 	}
 	// https://www.home-assistant.io/integrations/sensor/#device-class
 	if d.StateTopic != "" {
+		// number entities are settings (setpoints, PID gains) rather than
+		// measurements, so they all go into one metric whatever their device
+		// class, instead of mixing a temperature setpoint into "temperature"
+		if discoveryComponent(m.Topic()) == "number" {
+			d.DeviceClass = DeviceClassNumber
+		}
 		// some quantities have no HA device class at all (like Ah), recognize them by unit
 		if d.DeviceClass == "" {
 			if class, ok := deviceClassFromUnit(d.Unit); ok {
@@ -271,6 +280,16 @@ func (q *Queue) removeSensor(configTopic string) {
 	delete(q.sensorMap, stateTopic)
 	delete(q.configMap, configTopic)
 	q.l.Infof("removing sensor under %s (empty discovery config on %s)", stateTopic, configTopic)
+}
+
+// discoveryComponent returns the entity type ("sensor", "number", ...) from
+// a homeassistant/<component>/[<node_id>/]<object_id>/config discovery topic
+func discoveryComponent(topic string) string {
+	parts := strings.Split(topic, "/")
+	if len(parts) < 2 {
+		return ""
+	}
+	return parts[1]
 }
 
 // isIgnoredTopic returns true if any segment of the topic starts with "ignoreme"

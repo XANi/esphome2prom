@@ -86,16 +86,51 @@ func TestSensorNoDeviceClass(t *testing.T) {
 	}
 	q.discover("homeassistant/sensor/weather/output_charge/config", noClass("Ah", "weather/sensor/output_charge/state"))
 	q.discover("homeassistant/sensor/weather/mah/config", noClass("mAh", "weather/sensor/mah/state"))
+	q.discover("homeassistant/sensor/weather/pid_error/config", noClass("%", "weather/sensor/pid_error/state"))
 	q.discover("homeassistant/sensor/weather/celsius/config", noClass("C", "weather/sensor/celsius/state"))
 	q.discover("homeassistant/sensor/weather/odd/config", noClass("furlongs", "weather/sensor/odd/state"))
 	q.discover("homeassistant/sensor/weather/unitless/config", noClass("", "weather/sensor/unitless/state"))
-	assert.Len(t, q.sensorMap, 2)
+	assert.Len(t, q.sensorMap, 3)
 
 	q.handleState(topicMessage{topic: "weather/sensor/mah/state", payload: "1500"})
 	require.Len(t, q.sendQueue, 1)
 	m := <-q.sendQueue
 	assert.Equal(t, "charge", m.Name)
 	assert.InEpsilon(t, 1.5, m.Value, 1e-9)
+
+	q.handleState(topicMessage{topic: "weather/sensor/pid_error/state", payload: "-12.5"})
+	require.Len(t, q.sendQueue, 1)
+	m = <-q.sendQueue
+	assert.Equal(t, "percent", m.Name)
+	assert.InEpsilon(t, -12.5, m.Value, 1e-9)
+}
+
+// TestNumberEntity checks number entities (settings like PID gains) all end
+// up in the "number" metric, even ones carrying a sensor device class
+func TestNumberEntity(t *testing.T) {
+	q := testQueue(false)
+	q.discover("homeassistant/number/boiler_ctrl/bedroom_pid_kd/config",
+		`{"min":0,"max":5000,"step":1,"mode":"box","name":"Bedroom PID kd","ent_cat":"config",`+
+			`"stat_t":"boiler_ctrl/number/bedroom_pid_kd/state","cmd_t":"boiler_ctrl/number/bedroom_pid_kd/command",`+
+			`"dev":{"name":"boiler_ctrl"}}`)
+	q.discover("homeassistant/number/boiler_ctrl/setpoint/config",
+		`{"dev_cla":"temperature","unit_of_meas":"°C","name":"Setpoint",`+
+			`"stat_t":"boiler_ctrl/number/setpoint/state","dev":{"name":"boiler_ctrl"}}`)
+	require.Len(t, q.sensorMap, 2)
+
+	q.handleState(topicMessage{topic: "boiler_ctrl/number/bedroom_pid_kd/state", payload: "120"})
+	require.Len(t, q.sendQueue, 1)
+	m := <-q.sendQueue
+	assert.Equal(t, "number", m.Name)
+	assert.Equal(t, 120.0, m.Value)
+	assert.Equal(t, map[string]string{"device": "boiler_ctrl", "sensor": "Bedroom PID kd"}, m.Labels)
+
+	q.handleState(topicMessage{topic: "boiler_ctrl/number/setpoint/state", payload: "21.5"})
+	require.Len(t, q.sendQueue, 1)
+	m = <-q.sendQueue
+	assert.Equal(t, "number", m.Name)
+	assert.Equal(t, 21.5, m.Value)
+	assert.Equal(t, "°C", m.Labels["unit"])
 }
 
 func TestSensorRemove(t *testing.T) {
