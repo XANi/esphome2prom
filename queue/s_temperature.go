@@ -4,7 +4,6 @@ import (
 	"fmt"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"go.uber.org/zap"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -46,7 +45,7 @@ func NewTemperatureSensor(log *zap.SugaredLogger, discovery ESPHomeDiscovery, ou
 		s.conversion = func(k float64) (c float64) { return k - 273.15 }
 	} else if strings.Contains(strings.ToUpper(discovery.Unit), "F") {
 		s.conversion = func(f float64) (c float64) {
-			return float64(math.Round((f-32.0)*(5.0/9.0)*10.0)) / 10.0
+			return (f - 32.0) * (5.0 / 9.0)
 		}
 	} else {
 		s.conversion = func(c float64) float64 { return c }
