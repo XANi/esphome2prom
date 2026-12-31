@@ -24,6 +24,7 @@ read (hPa instead of Pa, kWh instead of J, m³/h instead of m³/s).
 | (none, unit `Ah`/`mAh`) | `charge` | Ah |
 | (none, unit `%`) | `percent` | % |
 | (any `number` entity) | `number` | as reported, in `unit` label if set |
+| (`climate` entity) | `climate_current_temperature`, `climate_target_temperature` | °C |
 | `carbon_monoxide` | `carbon_monoxide` | ppm or µg/m³, in `unit` label |
 | `conductivity` | `conductivity` | µS/cm |
 | `current` | `current` | A |
@@ -91,6 +92,8 @@ Notes:
   setpoints) all go into the `number` metric, whatever their device class, so a
   temperature setpoint doesn't end up in `temperature`. Their `min`/`max`/`step`
   are ignored.
+- `climate` entities (thermostats) export their current and target
+  temperature. Modes, action and the `min_temp`/`max_temp` limits are ignored.
 - Set `device_class: aqi` on an esphome sensor if you also want the `count` of
   every particle.
 - An unrecognized unit is logged and the value is passed through unconverted
@@ -106,6 +109,7 @@ file and a case in the switch in `queue/queue.go`.
 - The daemon connects to an MQTT broker and subscribes to Home Assistant/ESPHome discovery topic (by default `homeassistant/#`) and common paths used for sensor data:
   - `+/sensor/+/state`
   - `+/number/+/state`
+  - `+/climate/+/+/state`
 - Sensor messages are converted metric units, enriched with configured labels, and pushed to a write queue that forwards metrics to the configured Prometheus remote write endpoint.
 
 

@@ -19,8 +19,10 @@ type Queue struct {
 	cfg       *Config
 	l         *zap.SugaredLogger
 	sensorMap map[string]Sensor
-	// discovery config topic -> state topic, so empty (removal) configs can find their sensor
-	configMap map[string]string
+	// discovery config topic -> state topics, so empty (removal) configs can
+	// find their sensors. More than one for entities like climate that publish
+	// each value on its own topic
+	configMap map[string][]string
 	sendQueue chan Metric
 	sync.RWMutex
 }
@@ -44,7 +46,7 @@ func New(cfg *Config) (*Queue, error) {
 	}
 	q := &Queue{
 		sensorMap: map[string]Sensor{},
-		configMap: map[string]string{},
+		configMap: map[string][]string{},
 		cfg:       cfg,
 		sendQueue: make(chan Metric, 128),
 		l:         cfg.Logger,
@@ -140,6 +142,11 @@ func (q *Queue) addSubscriptions() {
 	q.client.Subscribe("+/number/+/state", 0, func(c mqtt.Client, m mqtt.Message) {
 		q.handleState(m)
 	})
+	// climate publishes every value under its own path, like
+	// <node>/climate/<name>/current_temperature/state
+	q.client.Subscribe("+/climate/+/+/state", 0, func(c mqtt.Client, m mqtt.Message) {
+		q.handleState(m)
+	})
 }
 
 func (q *Queue) handleDiscovery(m mqtt.Message) {
@@ -165,6 +172,10 @@ func (q *Queue) handleDiscovery(m mqtt.Message) {
 		q.l.Infof("ignoring %s", m.Topic())
 		return
 	}
+	if discoveryComponent(m.Topic()) == "climate" {
+		q.addClimate(m.Topic(), d)
+		return
+	}
 	// https://www.home-assistant.io/integrations/sensor/#device-class
 	if d.StateTopic != "" {
 		// number entities are settings (setpoints, PID gains) rather than
@@ -182,10 +193,7 @@ func (q *Queue) handleDiscovery(m mqtt.Message) {
 		sensorNotFound := false
 		q.Lock()
 		// forget the previous registration, the config might have changed state topic or device class
-		if old, ok := q.configMap[m.Topic()]; ok {
-			delete(q.sensorMap, old)
-			delete(q.configMap, m.Topic())
-		}
+		q.forgetConfig(m.Topic())
 		switch d.DeviceClass {
 		case DeviceClassTemperature:
 			q.sensorMap[d.StateTopic] = NewTemperatureSensor(q.l.Named(m.Topic()), d, q.sendQueue)
@@ -233,7 +241,7 @@ func (q *Queue) handleDiscovery(m mqtt.Message) {
 			}
 		}
 		if !sensorNotFound {
-			q.configMap[m.Topic()] = d.StateTopic
+			q.configMap[m.Topic()] = []string{d.StateTopic}
 		}
 		q.Unlock()
 		if !sensorNotFound {
@@ -273,13 +281,51 @@ func (q *Queue) handleState(m mqtt.Message) {
 func (q *Queue) removeSensor(configTopic string) {
 	q.Lock()
 	defer q.Unlock()
-	stateTopic, ok := q.configMap[configTopic]
+	stateTopics, ok := q.configMap[configTopic]
 	if !ok {
 		return
 	}
-	delete(q.sensorMap, stateTopic)
+	q.forgetConfig(configTopic)
+	q.l.Infof("removing sensor under %s (empty discovery config on %s)", strings.Join(stateTopics, ", "), configTopic)
+}
+
+// forgetConfig drops the sensors registered by given discovery config topic.
+// Caller must hold the lock
+func (q *Queue) forgetConfig(configTopic string) {
+	for _, stateTopic := range q.configMap[configTopic] {
+		delete(q.sensorMap, stateTopic)
+	}
 	delete(q.configMap, configTopic)
-	q.l.Infof("removing sensor under %s (empty discovery config on %s)", stateTopic, configTopic)
+}
+
+// addClimate registers the current and target temperature of a climate
+// entity (thermostat). Modes, action and the min/max limits are ignored
+func (q *Queue) addClimate(configTopic string, d ESPHomeDiscovery) {
+	unit := d.TemperatureUnit
+	if unit == "" {
+		unit = "C" // the HA default
+	}
+	q.Lock()
+	defer q.Unlock()
+	// forget the previous registration, the config might have changed topics
+	q.forgetConfig(configTopic)
+	var topics []string
+	for _, v := range []struct{ topic, metric string }{
+		{d.CurrentTemperatureTopic, "climate_current_temperature"},
+		{d.TargetTemperatureTopic, "climate_target_temperature"},
+	} {
+		if v.topic == "" {
+			continue
+		}
+		s := NewTemperatureSensor(q.l.Named(configTopic), ESPHomeDiscovery{Name: d.Name, Unit: unit, Dev: d.Dev}, q.sendQueue)
+		s.metric = v.metric
+		q.sensorMap[v.topic] = s
+		topics = append(topics, v.topic)
+		q.l.Infof("adding %s under %s", v.metric, v.topic)
+	}
+	if len(topics) > 0 {
+		q.configMap[configTopic] = topics
+	}
 }
 
 // discoveryComponent returns the entity type ("sensor", "number", ...) from

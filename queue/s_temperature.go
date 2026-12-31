@@ -12,6 +12,8 @@ import (
 var DeviceClassTemperature DeviceClass = "temperature"
 
 type TemperatureSensor struct {
+	// metric is "temperature" unless set otherwise, like for climate entities
+	metric     string
 	device     string
 	sensor     string
 	conversion func(float64) float64
@@ -20,7 +22,7 @@ type TemperatureSensor struct {
 
 func (t *TemperatureSensor) ProcessMessage(msg mqtt.Message) error {
 	metric := Metric{
-		Name: "temperature",
+		Name: t.metric,
 		Labels: map[string]string{
 			"device": t.device,
 			"sensor": t.sensor,
@@ -40,7 +42,7 @@ func (t *TemperatureSensor) ProcessMessage(msg mqtt.Message) error {
 	}
 }
 func NewTemperatureSensor(log *zap.SugaredLogger, discovery ESPHomeDiscovery, out chan Metric) *TemperatureSensor {
-	s := &TemperatureSensor{device: discovery.Dev.Name, sensor: discovery.Name}
+	s := &TemperatureSensor{metric: "temperature", device: discovery.Dev.Name, sensor: discovery.Name}
 	if strings.Contains(strings.ToUpper(discovery.Unit), "K") {
 		s.conversion = func(k float64) (c float64) { return k - 273.15 }
 	} else if strings.Contains(strings.ToUpper(discovery.Unit), "F") {

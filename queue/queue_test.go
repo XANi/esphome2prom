@@ -32,7 +32,7 @@ func testQueue(useRetained bool) *Queue {
 		cfg:       &Config{Logger: log, UseRetainedState: useRetained},
 		l:         log,
 		sensorMap: map[string]Sensor{},
-		configMap: map[string]string{},
+		configMap: map[string][]string{},
 		sendQueue: make(chan Metric, 16),
 	}
 }
@@ -61,7 +61,7 @@ func TestSensorAdd(t *testing.T) {
 	q := testQueue(false)
 	q.discover(testConfigTopic, discovery("temperature", testStateTopic, "dev"))
 	require.Contains(t, q.sensorMap, testStateTopic)
-	assert.Equal(t, testStateTopic, q.configMap[testConfigTopic])
+	assert.Equal(t, []string{testStateTopic}, q.configMap[testConfigTopic])
 	assert.Equal(t, 1, q.state(t, testStateTopic, false))
 }
 
@@ -133,6 +133,54 @@ func TestNumberEntity(t *testing.T) {
 	assert.Equal(t, "°C", m.Labels["unit"])
 }
 
+func TestClimate(t *testing.T) {
+	const configTopic = "homeassistant/climate/boiler_ctrl/bedroom_heating/config"
+	q := testQueue(false)
+	q.discover(configTopic, `{
+		"curr_temp_t": "boiler_ctrl/climate/bedroom_heating/current_temperature/state",
+		"mode_stat_t": "boiler_ctrl/climate/bedroom_heating/mode/state",
+		"modes": ["off", "heat"],
+		"temp_stat_t": "boiler_ctrl/climate/bedroom_heating/target_temperature/state",
+		"min_temp": 10, "max_temp": 26, "temp_step": 0.1, "precision": 0.1,
+		"temp_unit": "C",
+		"act_t": "boiler_ctrl/climate/bedroom_heating/action/state",
+		"name": "Bedroom Heating",
+		"dev": {"name": "boiler_ctrl"}}`)
+	require.Len(t, q.sensorMap, 2)
+
+	for topic, expect := range map[string]struct {
+		metric string
+		value  float64
+	}{
+		"boiler_ctrl/climate/bedroom_heating/current_temperature/state": {"climate_current_temperature", 20.37},
+		"boiler_ctrl/climate/bedroom_heating/target_temperature/state":  {"climate_target_temperature", 21.5},
+	} {
+		q.handleState(topicMessage{topic: topic, payload: fmt.Sprint(expect.value)})
+		require.Len(t, q.sendQueue, 1, topic)
+		m := <-q.sendQueue
+		assert.Equal(t, expect.metric, m.Name)
+		assert.Equal(t, expect.value, m.Value)
+		assert.Equal(t, map[string]string{"device": "boiler_ctrl", "sensor": "Bedroom Heating"}, m.Labels)
+	}
+	q.handleState(topicMessage{topic: "boiler_ctrl/climate/bedroom_heating/mode/state", payload: "heat"})
+	assert.Empty(t, q.sendQueue, "mode is not a metric")
+
+	q.discover(configTopic, "")
+	assert.Empty(t, q.sensorMap, "removal drops both temperatures")
+	assert.Empty(t, q.configMap)
+}
+
+func TestClimateFahrenheit(t *testing.T) {
+	q := testQueue(false)
+	q.discover("homeassistant/climate/dev/hvac/config",
+		`{"temp_stat_t":"dev/climate/hvac/target_temperature/state","temp_unit":"F","name":"hvac","dev":{"name":"dev"}}`)
+	q.handleState(topicMessage{topic: "dev/climate/hvac/target_temperature/state", payload: "212"})
+	require.Len(t, q.sendQueue, 1)
+	m := <-q.sendQueue
+	assert.Equal(t, "climate_target_temperature", m.Name)
+	assert.InDelta(t, 100, m.Value, 1e-9)
+}
+
 func TestSensorRemove(t *testing.T) {
 	q := testQueue(false)
 	q.discover(testConfigTopic, discovery("temperature", testStateTopic, "dev"))
@@ -160,7 +208,7 @@ func TestSensorStateTopicChange(t *testing.T) {
 	q.discover(testConfigTopic, discovery("temperature", "dev/sensor/renamed/state", "dev"))
 	assert.NotContains(t, q.sensorMap, testStateTopic)
 	assert.Contains(t, q.sensorMap, "dev/sensor/renamed/state")
-	assert.Equal(t, "dev/sensor/renamed/state", q.configMap[testConfigTopic])
+	assert.Equal(t, []string{"dev/sensor/renamed/state"}, q.configMap[testConfigTopic])
 }
 
 func TestSensorDeviceClassChangeToUnhandled(t *testing.T) {
