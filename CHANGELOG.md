@@ -2,16 +2,17 @@
 
 ## v0.2.0 (2026-12-31)
 
-Exports generic `%` sensors and `number` entities, and stops rounding values.
+Exports generic `%` sensors, `number` and `climate` entities, and stops rounding values.
 
 ### In this release
 - Sensors with unit `%` and no device class are exported as `percent`.
 - `number` entities (PID gains, setpoints) are exported as `number`, with their unit in a `unit` label if they have one.
+- `climate` entities (thermostats) export their current and target temperature as `climate_current_temperature` and `climate_target_temperature`, in °C.
 - °F temperatures are no longer rounded to 0.1 after conversion to °C.
 
 ### Upgrading from v0.1.x
 #### Added
-- `charge` (Ah/mAh sensors without a device class), `percent` and `number` metrics.
+- `charge` (Ah/mAh sensors without a device class), `percent`, `number`, `climate_current_temperature` and `climate_target_temperature` metrics.
 
 #### Changed
 - All options, including `prometheus_write_url`, can be set from the config file alone.
