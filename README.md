@@ -24,7 +24,7 @@ read (hPa instead of Pa, kWh instead of J, m³/h instead of m³/s).
 | (none, unit `Ah`/`mAh`) | `charge` | Ah |
 | (none, unit `%`) | `percent` | % |
 | (any `number` entity) | `number` | as reported, in `unit` label if set |
-| (`climate` entity) | `climate_current_temperature`, `climate_target_temperature` | °C |
+| (`climate` entity) | `climate_temperature`, `type` label `current` or `target` | °C |
 | `carbon_monoxide` | `carbon_monoxide` | ppm or µg/m³, in `unit` label |
 | `conductivity` | `conductivity` | µS/cm |
 | `current` | `current` | A |

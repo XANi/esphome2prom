@@ -13,7 +13,9 @@ var DeviceClassTemperature DeviceClass = "temperature"
 
 type TemperatureSensor struct {
 	// metric is "temperature" unless set otherwise, like for climate entities
-	metric     string
+	metric string
+	// labels are added to the device and sensor ones
+	labels     map[string]string
 	device     string
 	sensor     string
 	conversion func(float64) float64
@@ -27,6 +29,9 @@ func (t *TemperatureSensor) ProcessMessage(msg mqtt.Message) error {
 			"device": t.device,
 			"sensor": t.sensor,
 		},
+	}
+	for k, v := range t.labels {
+		metric.Labels[k] = v
 	}
 	v, err := strconv.ParseFloat(string(msg.Payload()), 64)
 	if err != nil {

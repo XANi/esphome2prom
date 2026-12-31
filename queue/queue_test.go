@@ -149,18 +149,18 @@ func TestClimate(t *testing.T) {
 	require.Len(t, q.sensorMap, 2)
 
 	for topic, expect := range map[string]struct {
-		metric string
-		value  float64
+		typ   string
+		value float64
 	}{
-		"boiler_ctrl/climate/bedroom_heating/current_temperature/state": {"climate_current_temperature", 20.37},
-		"boiler_ctrl/climate/bedroom_heating/target_temperature/state":  {"climate_target_temperature", 21.5},
+		"boiler_ctrl/climate/bedroom_heating/current_temperature/state": {"current", 20.37},
+		"boiler_ctrl/climate/bedroom_heating/target_temperature/state":  {"target", 21.5},
 	} {
 		q.handleState(topicMessage{topic: topic, payload: fmt.Sprint(expect.value)})
 		require.Len(t, q.sendQueue, 1, topic)
 		m := <-q.sendQueue
-		assert.Equal(t, expect.metric, m.Name)
+		assert.Equal(t, "climate_temperature", m.Name)
 		assert.Equal(t, expect.value, m.Value)
-		assert.Equal(t, map[string]string{"device": "boiler_ctrl", "sensor": "Bedroom Heating"}, m.Labels)
+		assert.Equal(t, map[string]string{"device": "boiler_ctrl", "sensor": "Bedroom Heating", "type": expect.typ}, m.Labels)
 	}
 	q.handleState(topicMessage{topic: "boiler_ctrl/climate/bedroom_heating/mode/state", payload: "heat"})
 	assert.Empty(t, q.sendQueue, "mode is not a metric")
@@ -177,7 +177,8 @@ func TestClimateFahrenheit(t *testing.T) {
 	q.handleState(topicMessage{topic: "dev/climate/hvac/target_temperature/state", payload: "212"})
 	require.Len(t, q.sendQueue, 1)
 	m := <-q.sendQueue
-	assert.Equal(t, "climate_target_temperature", m.Name)
+	assert.Equal(t, "climate_temperature", m.Name)
+	assert.Equal(t, "target", m.Labels["type"])
 	assert.InDelta(t, 100, m.Value, 1e-9)
 }
 

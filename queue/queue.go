@@ -299,7 +299,8 @@ func (q *Queue) forgetConfig(configTopic string) {
 }
 
 // addClimate registers the current and target temperature of a climate
-// entity (thermostat). Modes, action and the min/max limits are ignored
+// entity (thermostat), both as climate_temperature told apart by the "type"
+// label. Modes, action and the min/max limits are ignored
 func (q *Queue) addClimate(configTopic string, d ESPHomeDiscovery) {
 	unit := d.TemperatureUnit
 	if unit == "" {
@@ -310,18 +311,19 @@ func (q *Queue) addClimate(configTopic string, d ESPHomeDiscovery) {
 	// forget the previous registration, the config might have changed topics
 	q.forgetConfig(configTopic)
 	var topics []string
-	for _, v := range []struct{ topic, metric string }{
-		{d.CurrentTemperatureTopic, "climate_current_temperature"},
-		{d.TargetTemperatureTopic, "climate_target_temperature"},
+	for _, v := range []struct{ topic, typ string }{
+		{d.CurrentTemperatureTopic, "current"},
+		{d.TargetTemperatureTopic, "target"},
 	} {
 		if v.topic == "" {
 			continue
 		}
 		s := NewTemperatureSensor(q.l.Named(configTopic), ESPHomeDiscovery{Name: d.Name, Unit: unit, Dev: d.Dev}, q.sendQueue)
-		s.metric = v.metric
+		s.metric = "climate_temperature"
+		s.labels = map[string]string{"type": v.typ}
 		q.sensorMap[v.topic] = s
 		topics = append(topics, v.topic)
-		q.l.Infof("adding %s under %s", v.metric, v.topic)
+		q.l.Infof("adding climate_temperature{type=%q} under %s", v.typ, v.topic)
 	}
 	if len(topics) > 0 {
 		q.configMap[configTopic] = topics
